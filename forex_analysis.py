@@ -7,9 +7,17 @@ import mplfinance as mpf
 import os
 
 # ---------- CONFIG ----------
-API_KEY = "add-your-api-key-here"  # <-- Your CurrencyFreaks API key
+API_KEY = os.environ["CURRENCYFREAKS_API_KEY"]  # Your CurrencyFreaks API key
 BASE_URL = "https://api.currencyfreaks.com/v2.0"
 # ----------------------------
+
+# Call an endpoint and stop with the API's own message if something is wrong
+def call_api(path, **params):
+    response = requests.get(f"{BASE_URL}/{path}", params=params, headers={"X-apikey": API_KEY}, timeout=30)
+    data = response.json()
+    if response.status_code >= 400:
+        raise SystemExit(f"{response.status_code}: {data.get('message')}")
+    return data
 
 # Fetch supported currency symbols
 def get_supported_currencies():
@@ -46,22 +54,19 @@ def fetch_data():
         dates = pd.date_range(start=start_date, end=end_date)
         all_data = []
         for d in dates:
-            url = f"{BASE_URL}/rates/historical?apikey={API_KEY}&date={d.strftime('%Y-%m-%d')}&base={base_currency}&symbols={symbol_currency}"
-            r = requests.get(url).json()
+            r = call_api("rates/historical", date=d.strftime("%Y-%m-%d"), base=base_currency, symbols=symbol_currency)
             rate = r.get("rates", {}).get(symbol_currency)
             all_data.append({"Date": d.strftime("%Y-%m-%d"), "Rate": float(rate) if rate else None})
         return pd.DataFrame(all_data)
 
     elif endpoint_choice == "2":  # Time Series
-        url = f"{BASE_URL}/timeseries?apikey={API_KEY}&startDate={start_date}&endDate={end_date}&base={base_currency}&symbols={symbol_currency}"
-        r = requests.get(url).json()
+        r = call_api("timeseries", startDate=start_date, endDate=end_date, base=base_currency, symbols=symbol_currency)
         data_list = r.get("historicalRatesList", [])
         all_data = [{"Date": d["date"], "Rate": float(d["rates"].get(symbol_currency, 0))} for d in data_list]
         return pd.DataFrame(all_data)
 
     elif endpoint_choice == "3":  # Fluctuation
-        url = f"{BASE_URL}/fluctuation?apikey={API_KEY}&startDate={start_date}&endDate={end_date}&base={base_currency}&symbols={symbol_currency}"
-        r = requests.get(url).json()
+        r = call_api("fluctuation", startDate=start_date, endDate=end_date, base=base_currency, symbols=symbol_currency)
         rate_data = r.get("rateFluctuations", {}).get(symbol_currency, {})
         all_data = [{"Date": start_date,
                      "StartRate": float(rate_data.get("startRate", 0)),
@@ -88,7 +93,7 @@ elif output_choice == "2":
         if endpoint_choice != "3" and df["Rate"].max() < 1:
             # Convert to reciprocal if rates are very small
             df["DisplayRate"] = 1 / df["Rate"]
-            ylabel = f"{symbol_currency} per {base_currency}"
+            ylabel = f"{base_currency} per {symbol_currency}"
         else:
             df["DisplayRate"] = df.get("Rate", df.get("EndRate", df.get("Close", 0)))
             ylabel = "Rate"
